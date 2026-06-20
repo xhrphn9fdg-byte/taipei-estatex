@@ -1,5 +1,7 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
 import { property } from "@/data/property";
-import { distributions } from "@/data/distributions";
 import { investors } from "@/data/investors";
 import {
   buildInvestorPayouts,
@@ -10,18 +12,52 @@ import { formatCurrency, formatPercent } from "@/lib/format";
 import { PageHeader } from "@/components/PageHeader";
 import { InvestorTable } from "@/components/InvestorTable";
 import { DistributionCalculator } from "@/components/DistributionCalculator";
+import {
+  calculateOracleGrossRent,
+  createOracleSnapshot,
+  defaultOracleScenarioId,
+  readOracleSnapshot,
+  saveOracleSnapshot,
+  type OracleScenarioId,
+  type OracleSnapshot
+} from "@/lib/oracle";
 
 export default function DistributionsPage() {
-  const latestDistribution = distributions[distributions.length - 1];
-  const platformFee = calculatePlatformFee(
-    latestDistribution.grossRentalIncome,
-    property.platformFeeRate
-  );
-  const netIncome = calculateNetDistributableIncome(
-    latestDistribution.grossRentalIncome,
-    property.platformFeeRate
-  );
-  const payouts = buildInvestorPayouts(property, latestDistribution, investors);
+  const [snapshot, setSnapshot] = useState<OracleSnapshot>(() => ({
+    scenarioId: defaultOracleScenarioId,
+    updatedAt: ""
+  }));
+
+  useEffect(() => {
+    const activeSnapshot = readOracleSnapshot() ?? createOracleSnapshot();
+    saveOracleSnapshot(activeSnapshot);
+    setSnapshot(activeSnapshot);
+  }, []);
+
+  const result = useMemo(() => {
+    const grossRentalIncome = calculateOracleGrossRent(
+      property.monthlyRent,
+      snapshot.scenarioId
+    );
+    const platformFee = calculatePlatformFee(grossRentalIncome, property.platformFeeRate);
+    const netIncome = calculateNetDistributableIncome(
+      grossRentalIncome,
+      property.platformFeeRate
+    );
+    const payouts = buildInvestorPayouts(
+      property,
+      { month: "Current Oracle Snapshot", grossRentalIncome },
+      investors
+    );
+
+    return { grossRentalIncome, platformFee, netIncome, payouts };
+  }, [snapshot.scenarioId]);
+
+  function handleScenarioChange(scenarioId: OracleScenarioId) {
+    const nextSnapshot = createOracleSnapshot(scenarioId);
+    saveOracleSnapshot(nextSnapshot);
+    setSnapshot(nextSnapshot);
+  }
 
   return (
     <main>
@@ -33,13 +69,17 @@ export default function DistributionsPage() {
 
       <section className="page-shell space-y-8 py-10">
         <div className="grid gap-4 md:grid-cols-3">
-          <Summary label="Gross rental income" value={formatCurrency(latestDistribution.grossRentalIncome)} />
-          <Summary label={`Platform fee (${formatPercent(property.platformFeeRate, 0)})`} value={formatCurrency(platformFee)} />
-          <Summary label="Net distributable income" value={formatCurrency(netIncome)} highlight />
+          <Summary label="Gross rental income" value={formatCurrency(result.grossRentalIncome)} />
+          <Summary label={`Platform fee (${formatPercent(property.platformFeeRate, 0)})`} value={formatCurrency(result.platformFee)} />
+          <Summary label="Net distributable income" value={formatCurrency(result.netIncome)} highlight />
         </div>
 
-        <InvestorTable payouts={payouts} />
-        <DistributionCalculator property={property} />
+        <InvestorTable payouts={result.payouts} />
+        <DistributionCalculator
+          property={property}
+          snapshot={snapshot}
+          onScenarioChange={handleScenarioChange}
+        />
       </section>
     </main>
   );

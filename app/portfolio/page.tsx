@@ -1,3 +1,6 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
 import { BadgeDollarSign, BriefcaseBusiness, PieChart, TrendingUp } from "lucide-react";
 import { distributions } from "@/data/distributions";
 import { investors } from "@/data/investors";
@@ -10,13 +13,38 @@ import {
 import { formatCurrency, formatNumber, formatPercent } from "@/lib/format";
 import { PageHeader } from "@/components/PageHeader";
 import { StatCard } from "@/components/StatCard";
+import {
+  calculateOracleGrossRent,
+  createOracleSnapshot,
+  defaultOracleScenarioId,
+  getOracleScenario,
+  readOracleSnapshot,
+  type OracleSnapshot
+} from "@/lib/oracle";
 
 export default function PortfolioPage() {
   const demoInvestor = investors[0];
-  const latestDistribution = distributions[distributions.length - 1];
-  const latestPayout = buildInvestorPayouts(property, latestDistribution, investors).find(
-    (payout) => payout.investorId === demoInvestor.id
-  );
+  const [snapshot, setSnapshot] = useState<OracleSnapshot>(() => ({
+    scenarioId: defaultOracleScenarioId,
+    updatedAt: ""
+  }));
+
+  useEffect(() => {
+    setSnapshot(readOracleSnapshot() ?? createOracleSnapshot());
+  }, []);
+
+  const latestPayout = useMemo(() => {
+    const grossRentalIncome = calculateOracleGrossRent(
+      property.monthlyRent,
+      snapshot.scenarioId
+    );
+
+    return buildInvestorPayouts(
+      property,
+      { month: "Current Oracle Snapshot", grossRentalIncome },
+      investors
+    ).find((payout) => payout.investorId === demoInvestor.id);
+  }, [demoInvestor.id, snapshot.scenarioId]);
   const monthlyPayout = latestPayout?.payoutAmount ?? 0;
   const annualIncome = monthlyPayout * 12;
   const annualROI = calculateAnnualROI(annualIncome, demoInvestor.investmentAmount);
@@ -24,6 +52,7 @@ export default function PortfolioPage() {
     demoInvestor.tokenBalance,
     property.totalTokenSupply
   );
+  const activeScenario = getOracleScenario(snapshot.scenarioId);
 
   return (
     <main>
@@ -38,6 +67,9 @@ export default function PortfolioPage() {
           <p className="text-sm font-bold uppercase tracking-[0.16em] text-harbor">Investor Account</p>
           <h2 className="mt-2 text-3xl font-black text-ink">{demoInvestor.name}</h2>
           <p className="mt-2 text-muted">{demoInvestor.walletAddress}</p>
+          <p className="mt-4 inline-flex rounded-md bg-mint px-3 py-2 text-sm font-black text-harbor">
+            Oracle snapshot: {activeScenario.label}
+          </p>
         </div>
 
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
@@ -56,7 +88,7 @@ export default function PortfolioPage() {
           <StatCard
             label="Monthly income"
             value={formatCurrency(monthlyPayout)}
-            helper="Latest distribution estimate"
+            helper={`${activeScenario.label} oracle snapshot`}
             icon={BadgeDollarSign}
           />
           <StatCard
@@ -111,6 +143,9 @@ export default function PortfolioPage() {
         <div className="overflow-hidden rounded-lg border border-line bg-white shadow-sm">
           <div className="border-b border-line p-5">
             <h2 className="text-xl font-black text-ink">Distribution history</h2>
+            <p className="mt-2 text-sm font-medium text-muted">
+              Historical mock records are not affected by the current oracle snapshot.
+            </p>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[640px] text-left">
